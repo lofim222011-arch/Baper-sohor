@@ -1,0 +1,25 @@
+{
+	"appId": "com.dip.bapershohor",
+	"appName": "BAPER SHOHOR",
+	"webDir": "dist",
+	"backgroundColor": "#0b0e14",
+	"server": {
+		"androidScheme": "https",
+		"cleartext": false
+	},
+	"android": {
+		"backgroundColor": "#0b0e14",
+		"allowMixedContent": false,
+		"captureInput": false,
+		"webContentsDebuggingEnabled": false
+	},
+	"plugins": {
+		"SplashScreen": {
+			"launchShowDuration": 900,
+			"launchAutoHide": true,
+			"backgroundColor": "#0b0e14",
+			"androidScaleType": "CENTER_CROP",
+			"showSpinner": false
+		}
+	}
+}

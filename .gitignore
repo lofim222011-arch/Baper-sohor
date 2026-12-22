@@ -1,0 +1,16 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+# Android local SDK & private signing files (never commit)
+android/local.properties
+android/keystore.properties
+android/.gradle/
+android/app/build/
+android/build/
+*.jks
+*.keystore

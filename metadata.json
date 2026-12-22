@@ -1,0 +1,6 @@
+{
+  "name": "Baper Shohor",
+  "description": "Open-world life simulation, comedy adventure, and challenge game set in real Habiganj, Bangladesh featuring 24 funny challenges, humorous Bangla NPCs, rickshaws, CNGs, dynamic weather, and rewards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
