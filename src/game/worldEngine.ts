@@ -501,10 +501,6 @@ export class HabiganjWorldEngine {
     this.applySettings(initialSettings);
     this.updateSectorStreaming(true);
 
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
-    }
-
     this.bindEvents();
     this.clock.start();
     this.scheduleNextFrame();
@@ -1684,6 +1680,8 @@ export class HabiganjWorldEngine {
       vehicleLabel: this.activeVehicle?.label ?? 'On Foot',
       headlightsOn: this.activeVehicle?.headlightsOn ?? false,
       reversing: this.activeVehicle !== null && this.activeVehicle.speed < -0.5,
+      braking: this.activeVehicle?.braking ?? false,
+      maxSpeedKmh: this.activeVehicle ? Math.round(this.activeVehicle.maxSpeed * 3.6) : 36,
       district: ward.areaName,
       wardNumber: ward.id,
       timeOfDayHours: this.timeOfDayHours,
@@ -3250,6 +3248,8 @@ export class HabiganjWorldEngine {
         vehicleLabel: this.activeVehicle?.label ?? 'On Foot',
         headlightsOn: this.activeVehicle?.headlightsOn ?? false,
         reversing: this.activeVehicle !== null && this.activeVehicle.speed < -0.5,
+        braking: this.activeVehicle?.braking ?? false,
+        maxSpeedKmh: this.activeVehicle ? Math.round(this.activeVehicle.maxSpeed * 3.6) : 36,
         district: ward.areaName,
         wardNumber: ward.id,
         timeOfDayHours: this.timeOfDayHours,

@@ -32,7 +32,6 @@ import {
   getGroundHeightAt,
   getNearestNonBridgeRoadEdgeDist,
   getSectorCoords,
-  getTerrainBaseHeightAt,
   isWaterAt,
   khowaiRiverCenterZ,
   pointInPolygon,
@@ -545,46 +544,130 @@ export function buildHabiganjWorld(
   mats: MaterialLibrary,
   textures: ProceduralTextures
 ): WorldBuildResult {
-  // 1. High-resolution Sculpted 6.4km x 6.4km Habiganj Floodplain Terrain (320x320 cells + hydrography basins)
+  // 1. Sculpted 6.4km x 6.4km Habiganj Floodplain Terrain (180x180 cells + precomputed hydrography bounds)
   const khowaiBridges = BRIDGE_CROSSINGS.filter((b) => b.isKhowai);
   const beelPolys = WATER_POLYGONS.filter((wp) => wp.kind === 'beel');
-  const groundGeo = new THREE.PlaneGeometry(6400, 6400, 320, 320);
+  const computePolyBBox = (pts: [number, number][], pad: number) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const [px, pz] = pts[i];
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+  };
+  const khowaiBox = computePolyBBox(KHOWAI_RIVER_POLYLINE, 80);
+  const oldKhowaiMeta = OLD_KHOWAI_PATHS.map((op) => ({
+    points: op.points,
+    box: computePolyBBox(op.points, 22),
+  }));
+  const canalMeta = CANALS_DRAINS.map((c) => ({
+    points: c.points,
+    halfW: c.kind === 'canal' ? 3.6 : c.kind === 'stream' ? 2.8 : 1.6,
+    box: computePolyBBox(c.points, 20),
+  }));
+
+  const groundGeo = new THREE.PlaneGeometry(6400, 6400, 180, 180);
   groundGeo.rotateX(-Math.PI / 2);
   const gPos = groundGeo.attributes.position;
   for (let i = 0; i < gPos.count; i++) {
     const vx = gPos.getX(i);
     const vz = gPos.getZ(i);
-    let h = getTerrainBaseHeightAt(vx, vz);
-    const roadEdgeDist = getNearestNonBridgeRoadEdgeDist(vx, vz);
-    const distK = distToPolyline(vx, vz, KHOWAI_RIVER_POLYLINE).dist;
+
+    let distK = 9999;
+    if (vx >= khowaiBox.minX && vx <= khowaiBox.maxX && vz >= khowaiBox.minZ && vz <= khowaiBox.maxZ) {
+      distK = distToPolyline(vx, vz, KHOWAI_RIVER_POLYLINE).dist;
+    }
     const onKhowaiBridgeZone =
       distK < 72 &&
       khowaiBridges.some((kb) => Math.hypot(vx - kb.x, vz - kb.z) < kb.span * 0.65);
 
+    let h = 0;
     if (onKhowaiBridgeZone || distK < KHOWAI_RIVER_HALF_WIDTH + 4) {
-      h = Math.min(h, -1.45);
-    } else if (
-      roadEdgeDist > 2.2 &&
-      beelPolys.some(
-        (bp) =>
+      h = -1.45;
+    } else if (distK < KHOWAI_RIVER_HALF_WIDTH + 16) {
+      const t = Math.max(0, 1 - distK / (KHOWAI_RIVER_HALF_WIDTH + 16));
+      h = -1.45 * t;
+    } else {
+      const roadEdgeDist = getNearestNonBridgeRoadEdgeDist(vx, vz);
+      let inBeel = false;
+      for (let bi = 0; bi < beelPolys.length; bi++) {
+        const bp = beelPolys[bi];
+        if (
           Math.abs(vx - bp.cx) < 165 &&
           Math.abs(vz - bp.cz) < 165 &&
           pointInPolygon(vx, vz, bp.points)
-      )
-    ) {
-      h = Math.min(h, -0.58);
-    } else if (!isWaterAt(vx, vz)) {
-      if (roadEdgeDist < 5.5) {
-        // Slightly recess terrain beneath roadbeds & footpaths so grass triangles never poke through streets
-        h -= 0.045;
-      } else if (
-        roadEdgeDist > 2.2 &&
-        (OLD_KHOWAI_PATHS.some((op) => distToPolyline(vx, vz, op.points).dist < 18) ||
-          CANALS_DRAINS.some((c) => distToPolyline(vx, vz, c.points).dist < 16) ||
-          WATER_POLYGONS.some((wp) => Math.hypot(vx - wp.cx, vz - wp.cz) < 26))
-      ) {
-        // Ensure nearby rural floodplain triangles sit cleanly below recessed canals, oxbows & ponds
-        h = Math.min(h, -0.18);
+        ) {
+          inBeel = true;
+          break;
+        }
+      }
+
+      if (inBeel && roadEdgeDist > 2.2) {
+        h = -0.58;
+      } else {
+        let hydroH: number | null = null;
+        let nearWater = false;
+        const oldLimit = OLD_KHOWAI_HALF_WIDTH + 7;
+        for (let oi = 0; oi < oldKhowaiMeta.length; oi++) {
+          const om = oldKhowaiMeta[oi];
+          if (vx < om.box.minX || vx > om.box.maxX || vz < om.box.minZ || vz > om.box.maxZ) continue;
+          const od = distToPolyline(vx, vz, om.points).dist;
+          if (od < oldLimit) {
+            hydroH = -0.82 * Math.max(0, 1 - od / oldLimit);
+            break;
+          }
+          if (od < 18) nearWater = true;
+        }
+        if (hydroH === null) {
+          for (let ci = 0; ci < canalMeta.length; ci++) {
+            const cm = canalMeta[ci];
+            if (vx < cm.box.minX || vx > cm.box.maxX || vz < cm.box.minZ || vz > cm.box.maxZ) continue;
+            const cd = distToPolyline(vx, vz, cm.points).dist;
+            const lim = cm.halfW + 4.5;
+            if (cd < lim) {
+              hydroH = -0.55 * Math.max(0, 1 - cd / lim);
+              break;
+            }
+            if (cd < 16) nearWater = true;
+          }
+        }
+        if (hydroH === null) {
+          for (let wi = 0; wi < WATER_POLYGONS.length; wi++) {
+            const wp = WATER_POLYGONS[wi];
+            if (Math.abs(vx - wp.cx) > 160 || Math.abs(vz - wp.cz) > 160) continue;
+            if (pointInPolygon(vx, vz, wp.points)) {
+              hydroH = wp.kind === 'beel' ? -0.58 : -0.68;
+              break;
+            }
+            if (Math.hypot(vx - wp.cx, vz - wp.cz) < 26) nearWater = true;
+          }
+        }
+
+        if (hydroH !== null) {
+          h = hydroH;
+        } else {
+          const inCampus = pointInPolygon(vx, vz, BRINDABAN_CAMPUS_BOUNDARY);
+          if (!inCampus) {
+            const blend = roadEdgeDist < 4.5 ? 0 : roadEdgeDist < 14.0 ? (roadEdgeDist - 4.5) / 9.5 : 1;
+            if (blend > 0) {
+              h =
+                (Math.sin(vx * 0.0036) * Math.cos(vz * 0.0032) * 0.25 +
+                  Math.sin((vx + vz) * 0.0018) * 0.12) *
+                blend;
+            }
+          }
+          if (roadEdgeDist < 5.5) {
+            h -= 0.045;
+          } else if (roadEdgeDist > 2.2 && nearWater) {
+            h = Math.min(h, -0.18);
+          }
+        }
       }
     }
     gPos.setY(i, h);
@@ -1165,6 +1248,7 @@ export function buildHabiganjWorld(
     }
   });
 
+  const bridgeSegments = ROAD_SEGMENTS.filter((r) => r.isBridge);
   const isPropClear = (px: number, pz: number, minRoadEdge: number, bldgPad = 1.6): boolean => {
     if (isWaterAt(px, pz)) return false;
     if (distToPolyline(px, pz, KHOWAI_RIVER_POLYLINE).dist < KHOWAI_RIVER_HALF_WIDTH + 6) return false;
@@ -1176,8 +1260,9 @@ export function buildHabiganjWorld(
     if (Math.hypot(px - BRINDABAN_MAIN_GATE.x, pz - BRINDABAN_MAIN_GATE.z) < 12.0) return false;
     if (pointInPolygon(px, pz, BRINDABAN_CAMPUS_BOUNDARY)) return false;
     if (getNearestNonBridgeRoadEdgeDist(px, pz) < minRoadEdge) return false;
-    for (const r of ROAD_SEGMENTS) {
-      if (r.isBridge && distToSegment(px, pz, r.x1, r.z1, r.x2, r.z2) < r.width * 0.5 + 6) return false;
+    for (let i = 0; i < bridgeSegments.length; i++) {
+      const r = bridgeSegments[i];
+      if (distToSegment(px, pz, r.x1, r.z1, r.x2, r.z2) < r.width * 0.5 + 6) return false;
     }
     for (const c of buildingColliders) {
       if (Math.abs(px - c.x) < c.halfW + bldgPad && Math.abs(pz - c.z) < c.halfD + bldgPad) {

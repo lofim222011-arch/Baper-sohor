@@ -5,15 +5,14 @@ import { HabiganjWorldEngine } from '../game/worldEngine';
 import { ActiveChallengeHud } from './ActiveChallengeHud';
 import {
   CustomControlsIcon,
-  HeadlightsIcon,
   MapIcon,
   MissionIcon,
   PauseIcon,
   SettingsIcon,
-  VehicleIcon,
   WalkIcon,
 } from './GameIcons';
 import { MiniMap } from './MiniMap';
+import { SpeedometerDial } from './SpeedometerDial';
 import { TouchControlsOverlay } from './TouchControlsOverlay';
 
 interface GameHudProps {
@@ -258,53 +257,86 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             )}
 
-            {/* Compact Bottom-Center Telemetry Strip (clear of left joystick and right action buttons) */}
-            <div
-              className="aaa-glass rounded-xl px-3 py-1.5 flex items-center gap-3 text-[11px] max-w-[320px]"
-              style={{ transform: `scale(${uiScale})`, transformOrigin: 'bottom center' }}
-            >
-              <div className="flex items-center gap-1.5 text-white font-mono-tabular">
-                {hud.inVehicle ? (
-                  <VehicleIcon className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <WalkIcon className="w-3.5 h-3.5 text-sky-400" />
-                )}
-                <span className="font-bold text-sm leading-none">{hud.speedKmh}</span>
-                <span className="text-[10px] text-slate-400">km/h</span>
-                {hud.reversing && (
-                  <span className="text-[9.5px] font-bold text-amber-300 ml-0.5">REV</span>
-                )}
-                {hud.inVehicle && hud.headlightsOn && (
-                  <HeadlightsIcon className="w-3.5 h-3.5 text-[#f3d98b] ml-0.5" />
-                )}
-              </div>
-
-              {(hud.waypoint || hud.activeMission) && (
-                <>
-                  <div className="h-3.5 w-px bg-white/15" />
+            {/* Compact Bottom-Center Driving Dial / Walking Telemetry (clear of joystick and action buttons) */}
+            {hud.inVehicle ? (
+              <div
+                className="flex flex-col items-center gap-1"
+                style={{ transform: `scale(${uiScale})`, transformOrigin: 'bottom center' }}
+              >
+                <SpeedometerDial
+                  compact
+                  speedKmh={hud.speedKmh}
+                  maxSpeedKmh={hud.maxSpeedKmh}
+                  vehicleKind={hud.vehicleKind}
+                  vehicleLabel={hud.vehicleLabel}
+                  reversing={hud.reversing}
+                  braking={hud.braking}
+                  headlightsOn={hud.headlightsOn}
+                  weather={hud.weather}
+                  onToggleHeadlights={() => engineRef.current?.triggerTouchAction('headlights')}
+                  onHorn={() => engineRef.current?.triggerTouchAction('horn')}
+                />
+                {(hud.waypoint || hud.activeMission) && (
                   <button
                     type="button"
                     onClick={handleMissionClick}
-                    className="pointer-events-auto flex items-center gap-1.5 text-slate-200 truncate cursor-pointer"
+                    className="pointer-events-auto aaa-glass-subtle rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-[10.5px] text-slate-200 max-w-[220px] truncate cursor-pointer"
                   >
                     {hud.waypoint ? (
                       <>
-                        <Compass className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                        <span className="truncate max-w-[140px]">{hud.waypoint.label}</span>
+                        <Compass className="w-3 h-3 text-sky-400 shrink-0" />
+                        <span className="truncate">{hud.waypoint.label}</span>
                       </>
                     ) : hud.activeMission ? (
                       <>
-                        <MissionIcon className="w-3.5 h-3.5 text-[#e6c665] shrink-0" />
-                        <span className="truncate max-w-[120px]">{hud.activeMission.targetName}</span>
+                        <MissionIcon className="w-3 h-3 text-[#e6c665] shrink-0" />
+                        <span className="truncate">{hud.activeMission.targetName}</span>
                         <span className="font-mono-tabular text-slate-400 shrink-0">
                           {hud.missionDistanceM}m
                         </span>
                       </>
                     ) : null}
                   </button>
-                </>
-              )}
-            </div>
+                )}
+              </div>
+            ) : (
+              <div
+                className="aaa-glass rounded-xl px-3 py-1.5 flex items-center gap-3 text-[11px] max-w-[320px]"
+                style={{ transform: `scale(${uiScale})`, transformOrigin: 'bottom center' }}
+              >
+                <div className="flex items-center gap-1.5 text-white font-mono-tabular">
+                  <WalkIcon className="w-3.5 h-3.5 text-sky-400" />
+                  <span className="font-bold text-sm leading-none">{hud.speedKmh}</span>
+                  <span className="text-[10px] text-slate-400">km/h</span>
+                </div>
+
+                {(hud.waypoint || hud.activeMission) && (
+                  <>
+                    <div className="h-3.5 w-px bg-white/15" />
+                    <button
+                      type="button"
+                      onClick={handleMissionClick}
+                      className="pointer-events-auto flex items-center gap-1.5 text-slate-200 truncate cursor-pointer"
+                    >
+                      {hud.waypoint ? (
+                        <>
+                          <Compass className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                          <span className="truncate max-w-[140px]">{hud.waypoint.label}</span>
+                        </>
+                      ) : hud.activeMission ? (
+                        <>
+                          <MissionIcon className="w-3.5 h-3.5 text-[#e6c665] shrink-0" />
+                          <span className="truncate max-w-[120px]">{hud.activeMission.targetName}</span>
+                          <span className="font-mono-tabular text-slate-400 shrink-0">
+                            {hud.missionDistanceM}m
+                          </span>
+                        </>
+                      ) : null}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           /* Desktop / Controller Clean Bottom Telemetry Row */
@@ -348,34 +380,35 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
 
             <div
-              className="aaa-glass-gold rounded-xl px-4 py-2.5 flex items-center gap-3.5"
               style={{ transform: `scale(${uiScale})`, transformOrigin: 'bottom right' }}
             >
-              <div className="text-right">
-                <div className="text-[11px] text-slate-300 font-medium flex items-center justify-end gap-1.5">
-                  {hud.reversing && (
-                    <span className="text-amber-300 font-bold text-[10px]">REV</span>
-                  )}
-                  <span>{hud.vehicleLabel}</span>
-                </div>
-                <div className="flex items-baseline justify-end gap-1 mt-0.5">
-                  <span className="font-mono-tabular text-2xl font-bold text-white leading-none">
-                    {hud.speedKmh}
-                  </span>
-                  <span className="text-[11px] text-slate-400 font-medium">km/h</span>
-                </div>
-              </div>
-              {hud.inVehicle && (
-                <div className="flex flex-col gap-1 border-l border-white/10 pl-3 text-[11px] text-slate-300">
-                  <span className="flex items-center gap-1.5">
-                    <HeadlightsIcon
-                      className={`w-3.5 h-3.5 ${
-                        hud.headlightsOn ? 'text-[#f3d98b]' : 'text-slate-500'
-                      }`}
-                    />
-                    Lights [L]
-                  </span>
-                  <span className="text-slate-400">Horn [H]</span>
+              {hud.inVehicle ? (
+                <SpeedometerDial
+                  speedKmh={hud.speedKmh}
+                  maxSpeedKmh={hud.maxSpeedKmh}
+                  vehicleKind={hud.vehicleKind}
+                  vehicleLabel={hud.vehicleLabel}
+                  reversing={hud.reversing}
+                  braking={hud.braking}
+                  headlightsOn={hud.headlightsOn}
+                  weather={hud.weather}
+                  onToggleHeadlights={() => engineRef.current?.triggerTouchAction('headlights')}
+                  onHorn={() => engineRef.current?.triggerTouchAction('horn')}
+                />
+              ) : (
+                <div className="aaa-glass-gold rounded-xl px-4 py-2.5 flex items-center gap-3">
+                  <WalkIcon className="w-4 h-4 text-sky-400" />
+                  <div className="text-right">
+                    <div className="text-[11px] text-slate-300 font-medium">
+                      {hud.vehicleLabel}
+                    </div>
+                    <div className="flex items-baseline justify-end gap-1 mt-0.5">
+                      <span className="font-mono-tabular text-2xl font-bold text-white leading-none">
+                        {hud.speedKmh}
+                      </span>
+                      <span className="text-[11px] text-slate-400 font-medium">km/h</span>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

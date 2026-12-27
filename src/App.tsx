@@ -55,6 +55,8 @@ const INITIAL_HUD: HudSnapshot = {
   vehicleLabel: 'On Foot',
   headlightsOn: false,
   reversing: false,
+  braking: false,
+  maxSpeedKmh: 36,
   district: 'Pourashava, Town Hall & Kalibari',
   wardNumber: 5,
   timeOfDayHours: 9.5,
@@ -98,6 +100,7 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
   const [transitionLabel, setTransitionLabel] = useState<string | null>(null);
   const [webglContextLost, setWebglContextLost] = useState(false);
+  const [engineError, setEngineError] = useState<string | null>(null);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [importedGis, setImportedGis] = useState<ParsedGisImport | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
@@ -106,7 +109,7 @@ export default function App() {
   phaseRef.current = phase;
 
   useEffect(() => {
-    const splashTimer = window.setTimeout(() => setShowSplash(false), 950);
+    const splashTimer = window.setTimeout(() => setShowSplash(false), 3200);
     return () => window.clearTimeout(splashTimer);
   }, []);
 
@@ -146,34 +149,70 @@ export default function App() {
     const mount = canvasMountRef.current;
     if (!mount) return;
 
-    const engine = new HabiganjWorldEngine(
-      mount,
-      settings,
-      (snap) => setHud(snap),
-      (action) => {
-        if (action === 'map') {
-          setPhase((prev) => (prev === 'map' ? 'playing' : 'map'));
-        } else if (action === 'pause') {
-          setPhase((prev) => {
-            if (prev === 'playing') return 'paused';
-            if (prev === 'paused' || prev === 'map') return 'playing';
-            return prev;
-          });
-        } else if (action === 'toggleDebug') {
-          setSettings((prev) => {
-            const next = { ...prev, showDebugOverlay: !prev.showDebugOverlay };
-            saveSettings(next);
-            engineRef.current?.applySettings(next);
-            return next;
-          });
+    let cancelled = false;
+    let initTimer: number | null = null;
+    let hideSplashTimer: number | null = null;
+    let rafId = 0;
+
+    // Let the branded splash paint once before building the 3D world
+    rafId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      initTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        try {
+          const engine = new HabiganjWorldEngine(
+            mount,
+            settings,
+            (snap) => setHud(snap),
+            (action) => {
+              if (action === 'map') {
+                setPhase((prev) => (prev === 'map' ? 'playing' : 'map'));
+              } else if (action === 'pause') {
+                setPhase((prev) => {
+                  if (prev === 'playing') return 'paused';
+                  if (prev === 'paused' || prev === 'map') return 'playing';
+                  return prev;
+                });
+              } else if (action === 'toggleDebug') {
+                setSettings((prev) => {
+                  const next = { ...prev, showDebugOverlay: !prev.showDebugOverlay };
+                  saveSettings(next);
+                  engineRef.current?.applySettings(next);
+                  return next;
+                });
+              }
+            },
+            (lost) => setWebglContextLost(lost)
+          );
+          if (cancelled) {
+            engine.dispose();
+            return;
+          }
+          engineRef.current = engine;
+          setEngineError(null);
+          hideSplashTimer = window.setTimeout(() => {
+            if (!cancelled) setShowSplash(false);
+          }, 260);
+        } catch (err) {
+          console.error('Failed to initialize HabiganjWorldEngine:', err);
+          if (!cancelled) {
+            setEngineError(
+              err instanceof Error
+                ? err.message
+                : '3D graphics failed to initialize on this device.'
+            );
+            setShowSplash(false);
+          }
         }
-      },
-      (lost) => setWebglContextLost(lost)
-    );
-    engineRef.current = engine;
+      }, 24);
+    });
 
     return () => {
-      engine.dispose();
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (initTimer !== null) window.clearTimeout(initTimer);
+      if (hideSplashTimer !== null) window.clearTimeout(hideSplashTimer);
+      engineRef.current?.dispose();
       engineRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -220,12 +259,20 @@ export default function App() {
       } else {
         void lockLandscapeOrientation(settings.landscapeLock);
       }
-      action();
-      setPhase('playing');
-      transitionTimerRef.current = window.setTimeout(() => {
-        transitionTimerRef.current = null;
-        setTransitionLabel(null);
-      }, 420);
+      try {
+        action();
+        setPhase('playing');
+      } catch (err) {
+        console.error('Failed to enter gameplay:', err);
+        setEngineError(
+          err instanceof Error ? err.message : 'Unable to start gameplay.'
+        );
+      } finally {
+        transitionTimerRef.current = window.setTimeout(() => {
+          transitionTimerRef.current = null;
+          setTransitionLabel(null);
+        }, 420);
+      }
     },
     [isTouchDevice, settings.fullscreenPreferred, settings.landscapeLock]
   );
@@ -387,6 +434,25 @@ export default function App() {
       {webglContextLost && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 aaa-glass-gold rounded-xl px-4 py-2 text-xs text-amber-200">
           Restoring 3D graphics context...
+        </div>
+      )}
+
+      {engineError && (
+        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#0b0e14]/95 p-6">
+          <div className="aaa-glass-gold rounded-2xl p-6 max-w-sm w-full text-center flex flex-col items-center gap-4">
+            <BaperShohorBadge className="w-12 h-12" />
+            <h2 className="font-display text-xl font-bold tracking-wide text-white">
+              3D Graphics Unavailable
+            </h2>
+            <p className="text-xs text-slate-300 leading-relaxed">{engineError}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#d4af37] to-[#b89228] text-[#090c12] font-bold text-xs cursor-pointer"
+            >
+              Retry Launch
+            </button>
+          </div>
         </div>
       )}
 

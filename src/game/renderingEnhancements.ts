@@ -367,12 +367,16 @@ export class ProceduralSkyAndHdri {
       l.visible = nightFactor > 0.5 || params.weather === 'rain';
     });
 
-    const nextRT = this.pmrem.fromScene(this.envScene, 0.035);
-    scene.environment = nextRT.texture;
-    if (this.currentEnvRT) {
-      this.currentEnvRT.dispose();
+    try {
+      const nextRT = this.pmrem.fromScene(this.envScene, 0.035);
+      scene.environment = nextRT.texture;
+      if (this.currentEnvRT) {
+        this.currentEnvRT.dispose();
+      }
+      this.currentEnvRT = nextRT;
+    } catch {
+      // Keep previous environment lighting if mobile WebGL driver rejects PMREM bake
     }
-    this.currentEnvRT = nextRT;
   }
 
   public dispose(renderer?: THREE.WebGLRenderer, scene?: THREE.Scene): void {
@@ -549,20 +553,23 @@ export class PlanarWaterReflection {
     renderer.xr.enabled = false;
     renderer.toneMapping = THREE.NoToneMapping;
 
-    renderer.setRenderTarget(this.renderTarget);
-    renderer.clear();
-    renderer.render(scene, this.virtualCamera);
-
-    renderer.setRenderTarget(prevTarget);
-    renderer.shadowMap.autoUpdate = prevShadowAuto;
-    renderer.xr.enabled = prevXr;
-    renderer.toneMapping = prevTone;
-
-    hiddenMeshes.forEach((m, idx) => {
-      m.visible = savedVis[idx];
-    });
-    this.uniforms.uPlanarEnabled.value = 1;
-    this.reflectionActive = false;
+    try {
+      renderer.setRenderTarget(this.renderTarget);
+      renderer.clear();
+      renderer.render(scene, this.virtualCamera);
+      this.uniforms.uPlanarEnabled.value = 1;
+    } catch {
+      this.uniforms.uPlanarEnabled.value = 0;
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.shadowMap.autoUpdate = prevShadowAuto;
+      renderer.xr.enabled = prevXr;
+      renderer.toneMapping = prevTone;
+      hiddenMeshes.forEach((m, idx) => {
+        m.visible = savedVis[idx];
+      });
+      this.reflectionActive = false;
+    }
   }
 
   public dispose(): void {
@@ -1510,27 +1517,31 @@ export class ColorGradingPipeline {
     const w = Math.max(2, Math.floor(size.x));
     const h = Math.max(2, Math.floor(size.y));
 
-    this.renderTarget = new THREE.WebGLRenderTarget(w, h, {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      format: THREE.RGBAFormat,
-      type: this.useHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      depthBuffer: true,
-      stencilBuffer: false,
-      samples: 0, // zero MSAA on FBO to guarantee artifact-free rendering across all GPUs
-    });
+    try {
+      this.renderTarget = new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: this.useHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        depthBuffer: true,
+        stencilBuffer: false,
+        samples: 0, // zero MSAA on FBO to guarantee artifact-free rendering across all GPUs
+      });
 
-    this.composer = new EffectComposer(this.renderer, this.renderTarget);
-    this.composer.setPixelRatio(1); // renderTarget already sized to drawingBuffer
-    this.composer.setSize(w, h);
+      this.composer = new EffectComposer(this.renderer, this.renderTarget);
+      this.composer.setPixelRatio(1); // renderTarget already sized to drawingBuffer
+      this.composer.setSize(w, h);
 
-    this.renderPass = new RenderPass(this.scene, this.camera);
-    this.gradePass = new ShaderPass(COLOR_GRADING_SHADER);
-    this.gradePass.renderToScreen = true;
+      this.renderPass = new RenderPass(this.scene, this.camera);
+      this.gradePass = new ShaderPass(COLOR_GRADING_SHADER);
+      this.gradePass.renderToScreen = true;
 
-    this.composer.addPass(this.renderPass);
-    this.composer.addPass(this.gradePass);
-    this.active = true;
+      this.composer.addPass(this.renderPass);
+      this.composer.addPass(this.gradePass);
+      this.active = true;
+    } catch {
+      this.dispose();
+    }
   }
 
   public setSize(w: number, h: number, dpr: number): void {
@@ -1644,12 +1655,17 @@ export class ColorGradingPipeline {
     if (this.active && this.composer) {
       // Render composer with NoToneMapping so ACES Filmic executes once cleanly inside ColorGradingShader
       const prevTone = this.renderer.toneMapping;
-      this.renderer.toneMapping = THREE.NoToneMapping;
-      this.composer.render();
-      this.renderer.toneMapping = prevTone;
-    } else {
-      this.renderer.render(this.scene, this.camera);
+      try {
+        this.renderer.toneMapping = THREE.NoToneMapping;
+        this.composer.render();
+        return;
+      } catch {
+        this.dispose();
+      } finally {
+        this.renderer.toneMapping = prevTone;
+      }
     }
+    this.renderer.render(this.scene, this.camera);
   }
 
   public rebuildOnContextRestored(isSoftwareGl: boolean): void {

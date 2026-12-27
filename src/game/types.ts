@@ -608,6 +608,8 @@ export interface HudSnapshot {
   vehicleLabel: string;
   headlightsOn: boolean;
   reversing: boolean;
+  braking: boolean;
+  maxSpeedKmh: number;
   district: string;
   wardNumber: number;
   timeOfDayHours: number;
