@@ -82,7 +82,27 @@ Output: `android/app/build/outputs/bundle/release/app-release.aab`
 
 ---
 
-## 4. What Was Configured vs. What Runs Locally
+## 4. Build APK Automatically with GitHub Actions (No Local PC Needed)
+
+A ready-to-run workflow is included at `.github/workflows/build-android-apk.yml`.
+
+1. Push/upload this project to a GitHub repository (`main` or `master` branch).
+2. Open the repository on GitHub → click the **Actions** tab.
+3. The **Build Android APK (BAPER SHOHOR)** workflow runs automatically (or click **Run workflow** and choose `debug` or `release`).
+4. When it finishes (~3–5 minutes), scroll down to **Artifacts** and download **`baper-shohor-debug-apk`** to get `app-debug.apk`.
+
+### Optional: Signed Release APK / AAB in GitHub Actions
+In your GitHub repo go to **Settings → Secrets and variables → Actions** and add:
+- `BAPER_SHOHOR_KEYSTORE_BASE64` (base64 output of your `.jks` keystore file)
+- `BAPER_SHOHOR_KEYSTORE_PASSWORD`
+- `BAPER_SHOHOR_KEY_ALIAS`
+- `BAPER_SHOHOR_KEY_PASSWORD`
+
+Then run **Build Android APK (BAPER SHOHOR)** with `build_type = release` to download signed `baper-shohor-release-apk` and `baper-shohor-release-aab`.
+
+---
+
+## 5. What Is Configured & Ready
 
 - **Configured in this workspace:**
   - Capacitor 7 wrapper (`capacitor.config.json`) with `com.dip.bapershohor`, `BAPER SHOHOR`, dark background `#0b0e14`, and stable HTTPS WebView origin for persistent `localStorage` saves.
@@ -92,5 +112,5 @@ Output: `android/app/build/outputs/bundle/release/app-release.aab`
   - `MainActivity.java` with immersive sticky fullscreen, keep-screen-on, display cutout support, WebGL/Web Audio optimizations, and persistent DOM storage.
   - Branded adaptive vector icon and dark SplashScreen theme (`#0b0e14`, `#d4af37`, `#ea580c`).
   - Bundled web assets synced into `android/app/src/main/assets/public/`.
-- **Requires your local computer (Android Studio / JDK 21 / Android SDK 35):**
-  - Running `./gradlew assembleDebug`, `./gradlew assembleRelease`, or `./gradlew bundleRelease` to compile the actual `.apk` / `.aab` binaries.
+  - Verified Debug APK built at `android/app/build/outputs/apk/debug/app-debug.apk`.
+  - GitHub Actions workflow `.github/workflows/build-android-apk.yml` for automated cloud APK/AAB builds.

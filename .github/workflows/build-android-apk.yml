@@ -1,0 +1,128 @@
+name: Build Android APK (BAPER SHOHOR)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Android build variant to produce'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build Capacitor Android (${{ github.event.inputs.build_type || 'debug' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Java JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK 35
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 build-tools;34.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install JavaScript dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Build web app & sync Capacitor Android assets
+        run: |
+          npm run build
+          npx cap sync android
+          chmod +x android/gradlew
+
+      - name: Decode optional release keystore (if secrets are configured)
+        id: keystore
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BAPER_SHOHOR_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.BAPER_SHOHOR_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BAPER_SHOHOR_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.BAPER_SHOHOR_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/baper-shohor-release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "path=$RUNNER_TEMP/baper-shohor-release.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No signing secrets found; building unsigned release outputs."
+          fi
+
+      - name: Build Debug APK
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'debug' }}
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Build Release APK & AAB
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' }}
+        working-directory: android
+        env:
+          BAPER_SHOHOR_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          BAPER_SHOHOR_KEYSTORE_PASSWORD: ${{ secrets.BAPER_SHOHOR_KEYSTORE_PASSWORD }}
+          BAPER_SHOHOR_KEY_ALIAS: ${{ secrets.BAPER_SHOHOR_KEY_ALIAS }}
+          BAPER_SHOHOR_KEY_PASSWORD: ${{ secrets.BAPER_SHOHOR_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/baper-shohor-release.jks"
+
+      - name: Upload Debug APK artifact
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'debug' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: baper-shohor-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Release APK artifact
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: baper-shohor-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Release AAB artifact
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: baper-shohor-release-aab
+          path: android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
