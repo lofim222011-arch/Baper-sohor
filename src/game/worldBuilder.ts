@@ -87,6 +87,8 @@ export interface WorldBuildResult {
   missionBeam: THREE.Mesh;
   waypointBeam: THREE.Mesh;
   boats: { mesh: THREE.Group; baseX: number; phase: number }[];
+  riverMesh: THREE.Mesh;
+  waterMeshes: THREE.Object3D[];
 }
 
 function buildPolylineRibbonGeometry(
@@ -601,6 +603,7 @@ export function buildHabiganjWorld(
   );
   riverMesh.receiveShadow = true;
   riverMesh.castShadow = false;
+  const waterMeshes: THREE.Object3D[] = [riverMesh];
   scene.add(riverMesh);
 
   const riverBankMesh = new THREE.Mesh(
@@ -694,6 +697,7 @@ export function buildHabiganjWorld(
   if (mergedOxbowWater) {
     const mesh = new THREE.Mesh(mergedOxbowWater, mats.oxbowWater);
     mesh.receiveShadow = true;
+    waterMeshes.push(mesh);
     scene.add(mesh);
   }
   const mergedOxbowBanks = mergeSafe([...oxbowBankGeos, ...canalBankGeos]);
@@ -707,6 +711,7 @@ export function buildHabiganjWorld(
   if (mergedBeelWater) {
     const mesh = new THREE.Mesh(mergedBeelWater, mats.beelWater);
     mesh.receiveShadow = true;
+    waterMeshes.push(mesh);
     scene.add(mesh);
   }
   const mergedBeelBanks = mergeSafe(beelBankGeos);
@@ -720,6 +725,7 @@ export function buildHabiganjWorld(
   if (mergedPondWater) {
     const mesh = new THREE.Mesh(mergedPondWater, mats.pondWater);
     mesh.receiveShadow = true;
+    waterMeshes.push(mesh);
     scene.add(mesh);
   }
   const mergedPondBanks = mergeSafe(pondBankGeos);
@@ -1848,6 +1854,8 @@ export function buildHabiganjWorld(
     missionBeam,
     waypointBeam,
     boats,
+    riverMesh,
+    waterMeshes,
   };
 }
 

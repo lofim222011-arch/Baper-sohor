@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HabiganjAudioEngine } from './audio';
 import {
   BRINDABAN_CAMPUS_NPCS,
@@ -24,6 +23,7 @@ import {
   getSectorCoords,
   getWardAt,
   isWaterAt,
+  khowaiRiverCenterZ,
 } from './mapData';
 import { MaterialLibrary, createMaterialLibrary } from './materials';
 import { disposeArchitectureCaches } from './models/architecture';
@@ -88,6 +88,13 @@ import {
   buildImportedGisOverlay,
 } from './worldBuilder';
 import { HabiganjWeatherSystem } from './weatherEffects';
+import {
+  ColorGradingPipeline,
+  HabiganjAmbientParticles,
+  PlanarWaterReflection,
+  ProceduralSkyAndHdri,
+  VolumetricAtmosphere,
+} from './renderingEnhancements';
 
 interface VehicleEntity {
   id: string;
@@ -217,8 +224,18 @@ export class HabiganjWorldEngine {
   private rimLight: THREE.DirectionalLight;
   private nightStars: THREE.Points;
   private weatherSystem: HabiganjWeatherSystem;
+  private skyHdri: ProceduralSkyAndHdri;
+  private planarReflection: PlanarWaterReflection;
+  private volumetricAtmosphere: VolumetricAtmosphere;
+  private ambientParticles: HabiganjAmbientParticles;
+  private colorGrading: ColorGradingPipeline;
+  private sunDirVec = new THREE.Vector3(0.5, 0.7, 0.4).normalize();
+  private currentRainFactor = 0;
+  private currentHeatIntensity = 0;
+  private currentLightningFlash = 0;
   private baseFogDensity = 0.0018;
   private currentWindGust = 0.2;
+  private surfaceWetness = 0;
 
   private audio = new HabiganjAudioEngine();
   private settings: GameSettings;
@@ -357,8 +374,6 @@ export class HabiganjWorldEngine {
     this.scene.background = new THREE.Color(0x9bd0e8);
     this.scene.fog = new THREE.FogExp2(0x9bd0e8, 0.0018);
 
-    this.rebuildEnvironmentLighting();
-
     this.camera = new THREE.PerspectiveCamera(
       58,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
@@ -366,27 +381,34 @@ export class HabiganjWorldEngine {
       1450
     );
 
+    this.skyHdri = new ProceduralSkyAndHdri(this.renderer, this.scene);
+    this.planarReflection = new PlanarWaterReflection(-0.42, this.isSoftwareGl ? 256 : 512);
+    this.volumetricAtmosphere = new VolumetricAtmosphere(this.scene);
+    this.ambientParticles = new HabiganjAmbientParticles(this.scene, getGroundHeightAt);
+    this.colorGrading = new ColorGradingPipeline(this.renderer, this.scene, this.camera, this.isSoftwareGl);
+
     this.hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x5c6848, 0.8);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff4d8, 1.8);
+    this.sunLight = new THREE.DirectionalLight(0xfff4d8, 1.85);
     this.sunLight.position.set(80, 120, 60);
     this.sunLight.castShadow = !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 280;
-    const d = 90;
+    const d = 88;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0003;
-    this.sunLight.shadow.normalBias = 0.035;
+    this.sunLight.shadow.bias = -0.00025;
+    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.radius = 2.8;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
     // Subtle cool/warm cinematic rim light (no shadows, zero extra pass cost)
-    this.rimLight = new THREE.DirectionalLight(0xfde68a, 0.42);
+    this.rimLight = new THREE.DirectionalLight(0xfde68a, 0.44);
     this.rimLight.position.set(-40, 35, -70);
     this.scene.add(this.rimLight);
 
@@ -872,13 +894,23 @@ export class HabiganjWorldEngine {
   };
 
   private rebuildEnvironmentLighting(): void {
-    const prevEnv = this.scene.environment;
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
-    roomEnv.dispose();
-    pmrem.dispose();
-    prevEnv?.dispose();
+    this.skyHdri.update(
+      this.scene,
+      this.camera.position,
+      {
+        timeOfDayHours: this.phase === 'title' ? 17.25 : this.timeOfDayHours,
+        weather: this.settings.weather,
+        season: this.settings.season,
+        sunDir: this.sunDirVec,
+        sunColor: this.sunLight?.color ?? _horizonDay,
+        horizonColor: _skyColor,
+        rainFactor: this.currentRainFactor,
+        heatIntensity: this.currentHeatIntensity,
+        lightningFlash: this.currentLightningFlash,
+        dt: 0,
+      },
+      true
+    );
   }
 
   private computeSafePixelRatio(requestedMaxDpr: number, w: number, h: number): number {
@@ -920,6 +952,7 @@ export class HabiganjWorldEngine {
     }
     this.renderer.setPixelRatio(safeDpr);
     this.renderer.setSize(w, h, true);
+    this.colorGrading?.setSize(w, h, safeDpr);
   }
 
   private handleContextLost = (e: Event): void => {
@@ -948,6 +981,7 @@ export class HabiganjWorldEngine {
         }
       }
     });
+    this.colorGrading.rebuildOnContextRestored(this.isSoftwareGl);
     this.rebuildEnvironmentLighting();
     this.applySettings(this.settings);
     this.syncViewport(true);
@@ -1140,6 +1174,7 @@ export class HabiganjWorldEngine {
       this.world.instancedShadowCasters.forEach((im) => {
         im.castShadow = instShadows;
       });
+      this.planarReflection.setResolution(preset === 'medium' ? 384 : 512);
     }
 
     const fogDensity =
@@ -1967,7 +2002,25 @@ export class HabiganjWorldEngine {
       this.updateSimulation(dt);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    // Planar reflection pass for Khowai River (mobile-safe UnsignedByteType, skipped far away / low / software GL)
+    const riverDist = Math.abs(this.camera.position.z - khowaiRiverCenterZ(this.camera.position.x));
+    const planarEnabled = !this.isSoftwareGl && this.settings.graphics !== 'low';
+    this.planarReflection.renderReflection(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.world.waterMeshes,
+      {
+        enabled: planarEnabled,
+        maxDistToWater: this.settings.graphics === 'medium' ? 320 : 460,
+        nearestRiverDist: riverDist,
+      }
+    );
+    this.mats.waterUniforms.uPlanarMap.value = this.planarReflection.uniforms.uPlanarMap.value;
+    this.mats.waterUniforms.uPlanarMatrix.value.copy(this.planarReflection.uniforms.uPlanarMatrix.value);
+    this.mats.waterUniforms.uPlanarEnabled.value = this.planarReflection.uniforms.uPlanarEnabled.value;
+
+    this.colorGrading.render();
     this.scheduleNextFrame();
   }
 
@@ -2108,6 +2161,13 @@ export class HabiganjWorldEngine {
       isTitle: this.phase === 'title',
     });
     this.currentWindGust = weatherOut.windGust;
+    this.surfaceWetness = THREE.MathUtils.damp(
+      this.surfaceWetness,
+      weatherOut.rainFactor,
+      weatherOut.rainFactor > this.surfaceWetness ? 0.65 : 0.22,
+      dt
+    );
+    this.mats.setWetness(this.surfaceWetness);
 
     if (weatherOut.thunderEvent) {
       this.audio.scheduleThunder(
@@ -2139,6 +2199,85 @@ export class HabiganjWorldEngine {
       this.rimLight.position.set(-40, 35, -70);
       this.rimLight.color.setHex(0xfde68a);
     }
+
+    // Soft shadow penumbra radius tuned dynamically per atmospheric lighting regime
+    this.sunLight.shadow.radius = isRain ? 6.2 : isCloudy ? 5.0 : isGolden ? 3.8 : 2.4;
+
+    // Update normalized sun direction for HDRI sky, water sparkle, and volumetric sunbeams
+    this.sunDirVec
+      .subVectors(this.sunLight.position, this.sunLight.target.position)
+      .normalize();
+    this.mats.waterUniforms.uSunDir.value.copy(this.sunDirVec);
+    this.mats.waterUniforms.uSunColor.value.copy(this.sunLight.color);
+
+    this.currentRainFactor = weatherOut.rainFactor;
+    this.currentHeatIntensity = weatherOut.heatIntensity;
+    this.currentLightningFlash = weatherOut.lightningFlash;
+
+    // Dynamic HDRI Lighting & Procedural Atmospheric Sky Dome
+    this.skyHdri.update(this.scene, this.camera.position, {
+      timeOfDayHours: h,
+      weather: this.settings.weather,
+      season: this.settings.season,
+      sunDir: this.sunDirVec,
+      sunColor: this.sunLight.color,
+      horizonColor: _skyColor,
+      rainFactor: weatherOut.rainFactor,
+      heatIntensity: weatherOut.heatIntensity,
+      lightningFlash: weatherOut.lightningFlash,
+      dt,
+    });
+
+    // Layered Volumetric Floodplain Mist & Crepuscular Sunbeams
+    this.volumetricAtmosphere.update(focusX, focusZ, this.camera.position, {
+      dt,
+      timeOfDayHours: h,
+      weather: this.settings.weather,
+      season: this.settings.season,
+      graphics: this.settings.graphics,
+      rainFactor: weatherOut.rainFactor,
+      heatIntensity: weatherOut.heatIntensity,
+      lightningFlash: weatherOut.lightningFlash,
+      sunDir: this.sunDirVec,
+      sunColor: this.sunLight.color,
+      horizonColor: _skyColor,
+    });
+
+    // Expanded Ambient & Vehicle Particle Suite
+    this.ambientParticles.update({
+      dt,
+      focusX,
+      focusZ,
+      timeOfDayHours: h,
+      weather: this.settings.weather,
+      season: this.settings.season,
+      graphics: this.settings.graphics,
+      rainFactor: weatherOut.rainFactor,
+      windGust: weatherOut.windGust,
+      activeVehicle:
+        this.phase === 'playing' && this.activeVehicle
+          ? {
+              x: this.activeVehicle.x,
+              y: this.activeVehicle.y,
+              z: this.activeVehicle.z,
+              yaw: this.activeVehicle.yaw,
+              speed: this.activeVehicle.speed,
+              width: this.activeVehicle.visual.width,
+            }
+          : null,
+    });
+
+    // Cinematic ACES Colour Grading tuned to time of day, weather & season
+    this.colorGrading.updateGrading({
+      dt,
+      timeOfDayHours: h,
+      weather: this.settings.weather,
+      season: this.settings.season,
+      rainFactor: weatherOut.rainFactor,
+      heatIntensity: weatherOut.heatIntensity,
+      lightningFlash: weatherOut.lightningFlash,
+      enabled: !this.isSoftwareGl && this.settings.graphics !== 'low',
+    });
 
     (this.scene.background as THREE.Color).copy(_skyColor);
     const fog = this.scene.fog as THREE.FogExp2;
@@ -3174,9 +3313,13 @@ export class HabiganjWorldEngine {
     this.playerHuman.disposeCustom?.();
     this.challengeVisuals.dispose();
     this.weatherSystem.dispose();
+    this.skyHdri.dispose(this.renderer, this.scene);
+    this.planarReflection.dispose();
+    this.volumetricAtmosphere.dispose(this.scene);
+    this.ambientParticles.dispose(this.scene);
+    this.colorGrading.dispose();
     this.shopInteriorPool.dispose();
     this.disposeObject3D(this.scene);
-    this.scene.environment?.dispose();
     this.scene.environment = null;
     disposeArchitectureCaches();
     disposeCampusCaches();

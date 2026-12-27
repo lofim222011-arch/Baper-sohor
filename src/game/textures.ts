@@ -34,6 +34,20 @@ export interface ProceduralTextures {
   barkNormal: THREE.DataTexture;
   skinNormal: THREE.DataTexture;
   fabricNormal: THREE.DataTexture;
+  woodNormal: THREE.DataTexture;
+  grassNormal: THREE.DataTexture;
+  brushedMetalNormal: THREE.DataTexture;
+  rubberNormal: THREE.DataTexture;
+  asphaltRoughness: THREE.CanvasTexture;
+  concreteRoughness: THREE.CanvasTexture;
+  brickRoughness: THREE.CanvasTexture;
+  sidewalkRoughness: THREE.CanvasTexture;
+  tinRoughness: THREE.CanvasTexture;
+  tinMetalness: THREE.CanvasTexture;
+  woodRoughness: THREE.CanvasTexture;
+  grassRoughness: THREE.CanvasTexture;
+  drainRoughness: THREE.CanvasTexture;
+  drainMetalness: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
 }
 
@@ -61,11 +75,28 @@ function configureColorTex(
   return tex;
 }
 
+function configureDataTex(
+  canvas: HTMLCanvasElement,
+  repeatX: number,
+  repeatY: number,
+  maxAniso: number
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = maxAniso;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function makeNormalDataTex(
   size: number,
   repeatX: number,
   repeatY: number,
-  fn: (x: number, y: number, size: number) => [number, number]
+  fn: (x: number, y: number, size: number) => [number, number],
+  maxAniso = 4
 ): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
@@ -84,6 +115,7 @@ function makeNormalDataTex(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = maxAniso;
   tex.needsUpdate = true;
   return tex;
 }
@@ -588,7 +620,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   eyeIrisMap.colorSpace = THREE.SRGBColorSpace;
   eyeIrisMap.needsUpdate = true;
 
-  // 8. Procedural Normal Maps (Linear NoColorSpace)
+  // 8. Procedural Normal Maps (Linear NoColorSpace + Anisotropy)
   const riverNormal = makeNormalDataTex(128, 16, 4, (x, y, sz) => {
     const u = (x / sz) * Math.PI * 2;
     const v = (y / sz) * Math.PI * 2;
@@ -596,7 +628,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       Math.cos(u * 3 + Math.sin(v * 2)) * 0.25,
       Math.sin(v * 4 + Math.cos(u * 2)) * 0.25,
     ];
-  });
+  }, aniso);
 
   const stillWaterNormal = makeNormalDataTex(128, 10, 10, (x, y, sz) => {
     const u = (x / sz) * Math.PI * 2;
@@ -605,50 +637,215 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       Math.cos(u * 2 + Math.sin(v * 3)) * 0.09,
       Math.sin(v * 2 + Math.cos(u * 3)) * 0.09,
     ];
-  });
+  }, aniso);
 
   const asphaltRand = seededRand(6119);
   const asphaltNormal = makeNormalDataTex(128, 14, 14, () => [
-    (asphaltRand() - 0.5) * 0.34,
-    (asphaltRand() - 0.5) * 0.34,
-  ]);
+    (asphaltRand() - 0.5) * 0.36,
+    (asphaltRand() - 0.5) * 0.36,
+  ], aniso);
 
   const brickNormal = makeNormalDataTex(128, 1, 1, (x, y) => {
     const row = Math.floor(y / 8);
     const rx = (x + (row % 2) * 14) % 28;
     const ry = y % 8;
-    const edgeX = rx === 0 ? -0.45 : rx === 27 ? 0.45 : 0;
-    const edgeY = ry === 0 ? -0.45 : ry === 7 ? 0.45 : 0;
+    const edgeX = rx === 0 ? -0.48 : rx === 27 ? 0.48 : 0;
+    const edgeY = ry === 0 ? -0.48 : ry === 7 ? 0.48 : 0;
     return [edgeX, edgeY];
-  });
+  }, aniso);
 
   const tinNormal = makeNormalDataTex(128, 4, 3, (x, _y, sz) => {
     const phase = (x / sz) * Math.PI * 2 * 16;
-    return [Math.cos(phase) * 0.55, 0];
-  });
+    return [Math.cos(phase) * 0.62, 0];
+  }, aniso);
 
   const plasterRand = seededRand(7224);
   const plasterNormal = makeNormalDataTex(128, 4, 4, () => [
-    (plasterRand() - 0.5) * 0.22,
-    (plasterRand() - 0.5) * 0.22,
-  ]);
+    (plasterRand() - 0.5) * 0.24,
+    (plasterRand() - 0.5) * 0.24,
+  ], aniso);
 
   const barkNormal = makeNormalDataTex(128, 3, 2, (x, y, sz) => {
     const u = (x / sz) * Math.PI * 2;
     const v = (y / sz) * Math.PI * 2;
     return [Math.sin(u * 12 + Math.sin(v * 2) * 0.6) * 0.5, Math.cos(v * 3) * 0.12];
-  });
+  }, aniso);
 
   const skinRand = seededRand(8129);
   const skinNormal = makeNormalDataTex(128, 3, 3, () => [
     (skinRand() - 0.5) * 0.12,
     (skinRand() - 0.5) * 0.12,
-  ]);
+  ], aniso);
 
   const fabricNormal = makeNormalDataTex(128, 8, 8, (x, y) => [
-    (x % 4 < 2 ? 0.16 : -0.16),
-    (y % 4 < 2 ? 0.16 : -0.16),
-  ]);
+    x % 4 < 2 ? 0.16 : -0.16,
+    y % 4 < 2 ? 0.16 : -0.16,
+  ], aniso);
+
+  const woodRand = seededRand(33471);
+  const woodNormal = makeNormalDataTex(128, 2, 2, (_x, y) => {
+    const py = y % 16;
+    const seam = py === 0 ? -0.55 : py === 15 ? 0.55 : 0;
+    const grain = (woodRand() - 0.5) * 0.14;
+    return [grain * 0.4, seam + grain];
+  }, aniso);
+
+  const grassRand = seededRand(58211);
+  const grassNormal = makeNormalDataTex(128, 64, 64, () => [
+    (grassRand() - 0.5) * 0.34,
+    (grassRand() - 0.5) * 0.34,
+  ], aniso);
+
+  const brushedRand = seededRand(91407);
+  const brushedMetalNormal = makeNormalDataTex(128, 2, 2, (_x, y) => [
+    (brushedRand() - 0.5) * 0.06,
+    Math.sin(y * 1.15) * 0.16 + (brushedRand() - 0.5) * 0.08,
+  ], aniso);
+
+  const rubberNormal = makeNormalDataTex(128, 6, 6, (x, y) => [
+    ((x + y) % 8 < 4 ? 0.18 : -0.18),
+    (y % 8 < 4 ? 0.22 : -0.22),
+  ], aniso);
+
+  // 8b. Procedural Linear Roughness & Metalness PBR Maps (NoColorSpace + Anisotropy)
+  // Asphalt: polished wheel tracks (~0.62), aggregate body (~0.88), dusty edges (~0.96)
+  const [arC, arCtx] = makeCanvas(256, 256);
+  const arRand = seededRand(88123);
+  arCtx.fillStyle = 'rgb(220,220,220)';
+  arCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4800; i++) {
+    const v = 192 + Math.floor(arRand() * 52);
+    arCtx.fillStyle = `rgb(${v},${v},${v})`;
+    arCtx.fillRect(arRand() * 256, arRand() * 256, 2, 2);
+  }
+  arCtx.fillStyle = 'rgb(154,154,154)'; // smoother tire tracks
+  arCtx.fillRect(46, 0, 42, 256);
+  arCtx.fillRect(168, 0, 42, 256);
+  arCtx.fillStyle = 'rgb(245,245,245)'; // dusty gutter shoulders
+  arCtx.fillRect(0, 0, 18, 256);
+  arCtx.fillRect(238, 0, 18, 256);
+  const asphaltRoughness = configureDataTex(arC, 1, 1, aniso);
+
+  // Concrete road & slabs: broom-finished body (~0.84), rougher joints (~0.97)
+  const [crRC, crRCtx] = makeCanvas(256, 256);
+  const crRRand = seededRand(77401);
+  crRCtx.fillStyle = 'rgb(214,214,214)';
+  crRCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 3600; i++) {
+    const v = 192 + Math.floor(crRRand() * 48);
+    crRCtx.fillStyle = `rgb(${v},${v},${v})`;
+    crRCtx.fillRect(crRRand() * 256, crRRand() * 256, 2, 1.5);
+  }
+  crRCtx.fillStyle = 'rgb(248,248,248)';
+  crRCtx.fillRect(0, 126, 256, 4);
+  crRCtx.fillRect(126, 0, 3, 256);
+  crRCtx.fillStyle = 'rgb(184,184,184)';
+  crRCtx.fillRect(42, 0, 38, 256);
+  crRCtx.fillRect(176, 0, 38, 256);
+  const concreteRoughness = configureDataTex(crRC, 1, 1, aniso);
+
+  // Brick road & terracotta: matte sandy mortar (~0.97), kiln brick face (~0.76-0.84)
+  const [brRC, brRCtx] = makeCanvas(256, 256);
+  const brRRand = seededRand(61822);
+  brRCtx.fillStyle = 'rgb(248,248,248)';
+  brRCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 16) {
+    const shift = ((y / 16) % 2) * 16;
+    for (let x = -16; x < 256; x += 32) {
+      const v = 190 + Math.floor(brRRand() * 28);
+      brRCtx.fillStyle = `rgb(${v},${v},${v})`;
+      brRCtx.fillRect(x + shift + 1.5, y + 1.5, 29, 13);
+    }
+  }
+  const brickRoughness = configureDataTex(brRC, 1, 1, aniso);
+
+  // Sidewalk paving blocks: worn paver tops (~0.82), matte seams (~0.96)
+  const [swRC, swRCtx] = makeCanvas(256, 256);
+  swRCtx.fillStyle = 'rgb(246,246,246)';
+  swRCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    for (let x = 0; x < 256; x += 32) {
+      const v = 196 + ((x * 5 + y * 9) % 28);
+      swRCtx.fillStyle = `rgb(${v},${v},${v})`;
+      swRCtx.fillRect(x + 1, y + 1, 30, 30);
+    }
+  }
+  const sidewalkRoughness = configureDataTex(swRC, 1, 1, aniso);
+
+  // Corrugated tin roof: bright zinc ridges (rough 0.28 / metal 0.88) vs rust patches (rough 0.90 / metal 0.16)
+  const [trC, trCtx] = makeCanvas(256, 256);
+  const [tmC, tmCtx] = makeCanvas(256, 256);
+  trCtx.fillStyle = 'rgb(88,88,88)';
+  trCtx.fillRect(0, 0, 256, 256);
+  tmCtx.fillStyle = 'rgb(220,220,220)';
+  tmCtx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 8) {
+    trCtx.fillStyle = 'rgb(72,72,72)';
+    trCtx.fillRect(x, 0, 4, 256);
+    trCtx.fillStyle = 'rgb(112,112,112)';
+    trCtx.fillRect(x + 4, 0, 4, 256);
+  }
+  // Match exact rust patches painted on tinRoof albedo
+  trCtx.fillStyle = 'rgb(230,230,230)';
+  trCtx.fillRect(24, 34, 48, 32);
+  trCtx.fillRect(142, 152, 62, 38);
+  tmCtx.fillStyle = 'rgb(42,42,42)';
+  tmCtx.fillRect(24, 34, 48, 32);
+  tmCtx.fillRect(142, 152, 62, 38);
+  // Overlap seam grime
+  trCtx.fillStyle = 'rgb(190,190,190)';
+  trCtx.fillRect(0, 126, 256, 4);
+  tmCtx.fillStyle = 'rgb(96,96,96)';
+  tmCtx.fillRect(0, 126, 256, 4);
+  const tinRoughness = configureDataTex(trC, 4, 3, aniso);
+  const tinMetalness = configureDataTex(tmC, 4, 3, aniso);
+
+  // Wood plank roughness: subtle satin grain vs deep matte seams
+  const [wdRC, wdRCtx] = makeCanvas(256, 256);
+  wdRCtx.fillStyle = 'rgb(206,206,206)';
+  wdRCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    const v = 188 + ((y * 7) % 34);
+    wdRCtx.fillStyle = `rgb(${v},${v},${v})`;
+    wdRCtx.fillRect(0, y + 1, 256, 30);
+    wdRCtx.fillStyle = 'rgb(245,245,245)';
+    wdRCtx.fillRect(0, y, 256, 2);
+  }
+  const woodRoughness = configureDataTex(wdRC, 2, 2, aniso);
+
+  // Grass roughness: subtle moisture/soil variation (0.86–0.98)
+  const [grRC, grRCtx] = makeCanvas(256, 256);
+  const grRRand = seededRand(50911);
+  grRCtx.fillStyle = 'rgb(238,238,238)';
+  grRCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 360; i++) {
+    const v = 212 + Math.floor(grRRand() * 38);
+    grRCtx.fillStyle = `rgb(${v},${v},${v})`;
+    grRCtx.beginPath();
+    grRCtx.arc(grRRand() * 256, grRRand() * 256, 5 + grRRand() * 14, 0, Math.PI * 2);
+    grRCtx.fill();
+  }
+  const grassRoughness = configureDataTex(grRC, 64, 64, aniso);
+
+  // Roadside drain channel: bare iron grate bars vs matte concrete cover slabs
+  const [drRC, drRCtx] = makeCanvas(128, 256);
+  const [drMC, drMCtx] = makeCanvas(128, 256);
+  drRCtx.fillStyle = 'rgb(228,228,228)';
+  drRCtx.fillRect(0, 0, 128, 256);
+  drMCtx.fillStyle = 'rgb(10,10,10)';
+  drMCtx.fillRect(0, 0, 128, 256);
+  // Dark trench interior
+  drRCtx.fillStyle = 'rgb(120,120,120)';
+  drRCtx.fillRect(20, 128, 88, 118);
+  // Iron grate bars
+  drRCtx.fillStyle = 'rgb(96,96,96)';
+  drMCtx.fillStyle = 'rgb(218,218,218)';
+  for (let sy = 136; sy < 242; sy += 12) {
+    drRCtx.fillRect(24, sy, 80, 5);
+    drMCtx.fillRect(24, sy, 80, 5);
+  }
+  const drainRoughness = configureDataTex(drRC, 1, 1, aniso);
+  const drainMetalness = configureDataTex(drMC, 1, 1, aniso);
 
   // 9. Soft Radial Contact Shadow Texture
   const [sc2, sctx2] = makeCanvas(128, 128);
@@ -696,6 +893,20 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     barkNormal,
     skinNormal,
     fabricNormal,
+    woodNormal,
+    grassNormal,
+    brushedMetalNormal,
+    rubberNormal,
+    asphaltRoughness,
+    concreteRoughness,
+    brickRoughness,
+    sidewalkRoughness,
+    tinRoughness,
+    tinMetalness,
+    woodRoughness,
+    grassRoughness,
+    drainRoughness,
+    drainMetalness,
     contactShadow,
   };
 }
